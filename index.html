@@ -221,7 +221,20 @@ $("login").onsubmit=e=>{
 $("apply").onclick=()=>{const ok=$("code").value.trim().toUpperCase()==="NEW2027";off=ok?.1:0;draw();$("msg").textContent=ok?"10% off applied":"That code isn’t valid"};
 // UPI gateway goes here. Send the order to your server, let the server set the price,
 // and deliver items only after the server has confirmed the payment with the gateway.
-async function startUpiPayment(order){return "UPI payments are coming soon. Nothing was charged."}
+let gtoken="";
+const post=async(url,body)=>{const r=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});const d=await r.json();if(!r.ok)throw new Error(d.error||"Payment check failed.");return d};
+const loadScript=src=>new Promise((ok,no)=>{const t=document.createElement("script");t.src=src;t.onload=ok;t.onerror=()=>{t.remove();no(new Error("Could not load "+src))};document.head.append(t)});
+async function startUpiPayment(order){
+  try{
+    if(!window.Razorpay)await loadScript("https://checkout.razorpay.com/v1/checkout.js");
+    const o=await post("/api/order",{...order,credential:gtoken});
+    new Razorpay({key:o.keyId,order_id:o.orderId,amount:o.amount,currency:"INR",name:"Aura MC",handler:async r=>{
+      try{await post("/api/verify",r);cart=[];draw();$("msg").textContent="Payment received. Order "+o.orderId}
+      catch{$("msg").textContent="We couldn’t confirm it yet. Contact support with order "+o.orderId}
+    }}).open();
+    return "";
+  }catch(e){return e.message}
+}
 $("pay").onclick=async()=>{
   if(!cart.length||!user){$("msg").textContent=cart.length?"Enter your username first.":"Add an item first.";return}
   $("msg").textContent=await startUpiPayment({user,items:cart.map(i=>i[0]),coupon:off?"NEW2027":null});
@@ -246,16 +259,19 @@ $("pform").onsubmit=e=>{
 };
 
 // Paste your Google OAuth client ID here once the site is on your own domain.
-const GOOGLE_CLIENT_ID="";
+let GOOGLE_CLIENT_ID="";
 $("google").onclick=()=>{$("gmsg").textContent="Google sign-in isn’t set up yet."};
 // Your server must verify r.credential before treating anyone as signed in.
 // The name below is for display only. Verify r.credential on a server before trusting it for purchases.
 function onGoogle(r){
+  gtoken=r.credential;
   const part=r.credential.split(".")[1].replace(/-/g,"+").replace(/_/g,"/");
   const who=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(part),c=>c.charCodeAt(0))));
   $("gmsg").textContent="Signed in as "+who.name+". Now enter your Minecraft username.";$("gbtn").hidden=true;
 }
-if(GOOGLE_CLIENT_ID){const s=el("script");s.src="https://accounts.google.com/gsi/client";s.onload=()=>{google.accounts.id.initialize({client_id:GOOGLE_CLIENT_ID,callback:onGoogle});$("gbtn").replaceChildren();google.accounts.id.renderButton($("gbtn"),{size:"large"})};document.head.append(s)}
+fetch("/api/config").then(r=>r.json()).then(c=>{GOOGLE_CLIENT_ID=c.googleClientId;
+  if(GOOGLE_CLIENT_ID){const s=el("script");s.src="https://accounts.google.com/gsi/client";s.onload=()=>{google.accounts.id.initialize({client_id:GOOGLE_CLIENT_ID,callback:onGoogle});$("gbtn").replaceChildren();google.accounts.id.renderButton($("gbtn"),{size:"large"})};document.head.append(s)}
+}).catch(()=>{});
 
 const h=document.querySelector("h1");h.setAttribute("aria-label","Aura MC");
 h.replaceChildren(...[..."Aura MC"].map((ch,i)=>{const s=el("span",ch===" "?"\u00a0":ch);s.style.animationDelay=i*.12+"s";s.ariaHidden="true";return s}));
